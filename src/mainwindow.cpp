@@ -5,6 +5,8 @@
 #include "conceptrfrpmdevice.h"
 #include <QCloseEvent>
 #include <QPushButton>
+#include <QInputDialog>
+#include "scpiserver.h"
 
 
 MainWindow::MainWindow(QWidget *parent)
@@ -390,12 +392,40 @@ void MainWindow::setupSettingsMenu()
     connect(m_actionSimulate, &QAction::triggered, this, &MainWindow::onToggleSimulate);
     settingsMenu->addAction(m_actionSimulate);
 
+    // --- SCPI over TCP (remote measurement) ---
+    settingsMenu->addSeparator();
+    QMenu *scpiMenu = settingsMenu->addMenu(tr("SCPI Server (TCP)"));
+    m_scpiServer = new ScpiServer(this);
+    connect(m_scpiServer, &ScpiServer::frequencyRequested, this, &MainWindow::onScpiFrequencyRequested);
+    connect(m_scpiServer, &ScpiServer::offsetRequested, this, &MainWindow::onScpiOffsetRequested);
+    m_actionScpiEnable = scpiMenu->addAction(tr("Enable"));
+    m_actionScpiEnable->setCheckable(true);
+    m_actionScpiRemote = scpiMenu->addAction(tr("Allow connections from other hosts"));
+    m_actionScpiRemote->setCheckable(true);
+    m_actionScpiPort = scpiMenu->addAction(tr("Port..."));
+    connect(m_actionScpiEnable, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue("SCPI/enabled", on);
+        applyScpiSettings();
+    });
+    connect(m_actionScpiRemote, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue("SCPI/allowRemote", on);
+        applyScpiSettings();
+    });
+    connect(m_actionScpiPort, &QAction::triggered, this, &MainWindow::onScpiChangePort);
+
     ui->simulate_checkBox->hide();
 }
 
 void MainWindow::loadSettings()
 {
     QSettings settings;
+
+    {
+        QSignalBlocker b1(m_actionScpiRemote), b2(m_actionScpiEnable);
+        m_actionScpiRemote->setChecked(settings.value("SCPI/allowRemote", false).toBool());
+        m_actionScpiEnable->setChecked(settings.value("SCPI/enabled", false).toBool());
+    }
+    applyScpiSettings();
 
     m_actionShowDbGroup->setChecked(settings.value("UI/showDbPanel", true).toBool());
     onToggleDbGroup(m_actionShowDbGroup->isChecked());
@@ -505,6 +535,54 @@ void MainWindow::onToggleLogTab(bool checked)
             m_activeDeviceObject->setLoggingEnabled(checked);
         }
     }
+}
+
+void MainWindow::applyScpiSettings()
+{
+    if (!m_scpiServer) return;
+    if (!m_actionScpiEnable->isChecked()) {
+        m_scpiServer->stop();
+        statusBar()->showMessage(tr("SCPI server stopped"), 3000);
+        return;
+    }
+    const quint16 port = static_cast<quint16>(QSettings().value("SCPI/port", 5025).toUInt());
+    if (m_scpiServer->start(port, m_actionScpiRemote->isChecked())) {
+        statusBar()->showMessage(tr("SCPI server listening on port %1").arg(port), 5000);
+    } else {
+        statusBar()->showMessage(tr("SCPI server failed: %1").arg(m_scpiServer->errorString()), 8000);
+        QSignalBlocker b(m_actionScpiEnable);
+        m_actionScpiEnable->setChecked(false);
+    }
+}
+
+void MainWindow::onScpiChangePort()
+{
+    QSettings settings;
+    bool ok = false;
+    const int port = QInputDialog::getInt(this, tr("SCPI port"), tr("TCP port:"),
+                                          settings.value("SCPI/port", 5025).toInt(), 1, 65535, 1, &ok);
+    if (!ok) return;
+    settings.setValue("SCPI/port", port);
+    applyScpiSettings();
+}
+
+void MainWindow::onScpiFrequencyRequested(quint64 hz)
+{
+    if (!isConnected()) return;
+    const int mhz = static_cast<int>(hz / 1000000ULL);
+    if (mhz < ui->frequency_spinBox->minimum() || mhz > ui->frequency_spinBox->maximum()) return;
+    ui->frequency_spinBox->setValue(mhz);
+    on_set_pushButton_clicked();
+    m_scpiServer->setFrequencyHz(static_cast<quint64>(mhz) * 1000000ULL);
+}
+
+void MainWindow::onScpiOffsetRequested(double db)
+{
+    if (!isConnected() || !m_activeDeviceObject || !m_activeDeviceObject->properties().hasOffset) return;
+    ui->offset_doubleSpinBox->setValue(std::abs(db));
+    (db < 0 ? ui->correctionminus_radioButton : ui->correctionplus_radioButton)->setChecked(true);
+    on_set_pushButton_clicked();
+    m_scpiServer->setOffsetDb(db);
 }
 
 void MainWindow::onToggleSimulate(bool checked)
@@ -929,6 +1007,10 @@ void MainWindow::onNewDeviceMeasurement(QDateTime timestamp, double dbm, double 
     // formatting to a fixed-precision string preserves the trailing zeros.
     ui->dbm_lcdNumber->display(QString::number(actual_dbm, 'f', 2));
     emit newMeasurement(dbm); // Still emit raw value for calibration
+    if (m_scpiServer) {
+        m_scpiServer->setFrequencyHz(static_cast<quint64>(ui->frequency_spinBox->value()) * 1000000ULL);
+        m_scpiServer->setLatestMeasurement(actual_dbm);
+    }
 
     // Stream every (averaged) sample into the fast-view dialog if the
     // active device DOES NOT expose a high-rate raw stream. Devices that
@@ -1158,6 +1240,10 @@ void MainWindow::onDeviceConnected()
     qDebug()<<Q_FUNC_INFO;
     setDeviceError("");
     setIsConnected(true);
+    if (m_scpiServer) {
+        m_scpiServer->setConnected(true);
+        m_scpiServer->setFrequencyHz(static_cast<quint64>(ui->frequency_spinBox->value()) * 1000000ULL);
+    }
     ConceptRfRpmDevice *cdev = qobject_cast<ConceptRfRpmDevice *>(m_activeDeviceObject);
     // Lock the calibration panel to Disabled and surface the factory
     // table inline; the lookup table is stable now that we're Ready.
@@ -1173,6 +1259,7 @@ void MainWindow::onDeviceDisconnected()
 {
     qDebug()<<Q_FUNC_INFO;
     setIsConnected(false);
+    if (m_scpiServer) m_scpiServer->setConnected(false);
     if (m_identityStatusLabel) {
         m_identityStatusLabel->clear();
         m_identityStatusLabel->setVisible(false);

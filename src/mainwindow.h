@@ -34,6 +34,7 @@
 #include <QAction>
 #include <QMenu>
 #include <QToolButton>
+class ScpiServer;
 
 
 QT_BEGIN_NAMESPACE
@@ -210,6 +211,10 @@ private:
     QAction *m_actionShowMvppGroup;
     QAction *m_actionShowLogTab;
     QAction *m_actionSimulate;
+    QAction *m_actionScpiEnable = nullptr;
+    QAction *m_actionScpiRemote = nullptr;
+    QAction *m_actionScpiPort = nullptr;
+    ScpiServer *m_scpiServer = nullptr;
 
     // Status-bar label that shows the connected device's model / firmware
     // version / serial number once the device reports identity. Stays
@@ -289,6 +294,10 @@ private slots:
     void onToggleMvppGroup(bool checked);
     void onToggleLogTab(bool checked);
     void onToggleSimulate(bool checked);
+    void applyScpiSettings();
+    void onScpiFrequencyRequested(quint64 hz);
+    void onScpiOffsetRequested(double db);
+    void onScpiChangePort();
 
 
 public slots:
