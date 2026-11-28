@@ -1,4 +1,4 @@
-QT       += core gui serialport charts printsupport
+QT       += core gui serialport charts printsupport network
 
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
@@ -23,6 +23,7 @@ SOURCES += \
     3rdparty/qcustomplot/qcustomplot.cpp \
     main.cpp \
     src/attdevice.cpp \
+    src/scpiserver.cpp \
     src/attenuationmanager.cpp \
     src/attenuatorwidget.cpp \
     src/cablelosscalculatorwindow.cpp \
@@ -61,6 +62,7 @@ HEADERS += \
     3rdparty/qcustomplot/qcustomplot.h \
     3rdparty/spline/src/spline.h \
     src/abstractpmdevice.h \
+    src/scpiserver.h \
     src/attdevice.h \
     src/attenuationmanager.h \
     src/attenuatorwidget.h \
