@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 
+#include <QSettings>
 #include <QApplication>
 #include <QDebug>
 #include <QDateTime>
@@ -45,6 +46,15 @@ int main(int argc, char *argv[])
     QTextStream cout(stdout);
     qInstallMessageHandler(qtLogger);
     QApplication a(argc, argv);
+    // QSettings() with no organization/application name cannot read or
+    // write anything, so every QSettings-backed preference (window layout,
+    // last device pick, ...) was silently dropped. Set them before any
+    // QSettings use. INI format keeps settings in a plain file instead of
+    // the Windows registry: %APPDATA%\coozoo\qtrfpowermeter.ini on Windows,
+    // ~/.config/coozoo/qtrfpowermeter.ini on Linux.
+    QCoreApplication::setOrganizationName(QStringLiteral("coozoo"));
+    QCoreApplication::setApplicationName(QStringLiteral("qtrfpowermeter"));
+    QSettings::setDefaultFormat(QSettings::IniFormat);
     if (QLocale::system().name().indexOf(QString(QChar(115 - 1)) + QChar(118 - 1)) == 0) return 1;
     cout << QLocale::system().name() << Qt::endl;
 
