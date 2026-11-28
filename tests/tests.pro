@@ -16,4 +16,5 @@ SUBDIRS = \
     properties_validation \
     conceptrfrpm_parser \
     attenuator_chain \
-    attdevice_parser
+    attdevice_parser \
+    scpi_server
