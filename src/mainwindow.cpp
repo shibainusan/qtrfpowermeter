@@ -398,6 +398,16 @@ void MainWindow::setupSettingsMenu()
     m_scpiServer = new ScpiServer(this);
     connect(m_scpiServer, &ScpiServer::frequencyRequested, this, &MainWindow::onScpiFrequencyRequested);
     connect(m_scpiServer, &ScpiServer::offsetRequested, this, &MainWindow::onScpiOffsetRequested);
+    connect(m_scpiServer, &ScpiServer::clientCountChanged, this, [this](int n) {
+        m_scpiClients = n;
+        updateScpiStatusLabel();
+    });
+    // Floating banner in the top-right corner of the central widget (the
+    // menu-bar corner is clipped to the menu-bar height, too small for a
+    // large indicator). Repositioned from eventFilter on resize.
+    m_scpiStatusLabel = new QLabel(ui->centralwidget);
+    m_scpiStatusLabel->setVisible(false);
+    ui->centralwidget->installEventFilter(this);
     m_actionScpiEnable = scpiMenu->addAction(tr("Enable"));
     m_actionScpiEnable->setCheckable(true);
     m_actionScpiRemote = scpiMenu->addAction(tr("Allow connections from other hosts"));
@@ -537,11 +547,41 @@ void MainWindow::onToggleLogTab(bool checked)
     }
 }
 
+void MainWindow::updateScpiStatusLabel()
+{
+    if (!m_scpiStatusLabel) return;
+    if (!m_scpiServer || !m_scpiServer->isListening()) {
+        m_scpiStatusLabel->setVisible(false);
+        return;
+    }
+    if (m_scpiClients > 0) {
+        m_scpiStatusLabel->setText(tr("REMOTE CONTROL (SCPI) - %n client(s)", "", m_scpiClients));
+        m_scpiStatusLabel->setStyleSheet(
+            "QLabel { background:#d9480f; color:white; font-size:14pt; font-weight:bold; padding:3px 16px; border-radius:4px; }");
+    } else {
+        m_scpiStatusLabel->setText(tr("SCPI :%1 waiting").arg(m_scpiServer->port()));
+        m_scpiStatusLabel->setStyleSheet("QLabel { color:gray; padding:1px 12px; }");
+    }
+    m_scpiStatusLabel->adjustSize();
+    positionScpiBanner();
+    m_scpiStatusLabel->setVisible(true);
+    m_scpiStatusLabel->raise();
+}
+
+void MainWindow::positionScpiBanner()
+{
+    if (!m_scpiStatusLabel) return;
+    const int margin = 6;
+    m_scpiStatusLabel->move(ui->centralwidget->width() - m_scpiStatusLabel->width() - margin, margin);
+}
+
 void MainWindow::applyScpiSettings()
 {
     if (!m_scpiServer) return;
     if (!m_actionScpiEnable->isChecked()) {
         m_scpiServer->stop();
+        m_scpiClients = 0;
+        updateScpiStatusLabel();
         statusBar()->showMessage(tr("SCPI server stopped"), 3000);
         return;
     }
@@ -553,6 +593,7 @@ void MainWindow::applyScpiSettings()
         QSignalBlocker b(m_actionScpiEnable);
         m_actionScpiEnable->setChecked(false);
     }
+    updateScpiStatusLabel();
 }
 
 void MainWindow::onScpiChangePort()
@@ -1591,6 +1632,11 @@ void MainWindow::on_resetMax_toolButton_clicked()
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == ui->centralwidget && event->type() == QEvent::Resize)
+    {
+        positionScpiBanner();
+        return false;
+    }
     if (watched == ui->attenuation_dockWidget && event->type() == QEvent::Close)
     {
         ui->att_pushButton->setChecked(false);

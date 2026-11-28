@@ -215,6 +215,10 @@ private:
     QAction *m_actionScpiRemote = nullptr;
     QAction *m_actionScpiPort = nullptr;
     ScpiServer *m_scpiServer = nullptr;
+    QLabel *m_scpiStatusLabel = nullptr;
+    int m_scpiClients = 0;
+    void updateScpiStatusLabel();
+    void positionScpiBanner();
 
     // Status-bar label that shows the connected device's model / firmware
     // version / serial number once the device reports identity. Stays
