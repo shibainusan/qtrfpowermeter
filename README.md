@@ -52,6 +52,39 @@ Supports adding fixed and digital attenuators of one kind https://github.com/coo
 
 For convenient measurement there is attenuation calculator to prevent mixing and damaging your equipment but still you need to be cautious.
 
+### Remote control (SCPI over TCP)
+
+The application can be driven from scripts or other test software over a plain TCP socket speaking a small SCPI subset. Enable it in **Settings → SCPI Server (TCP)**:
+
+*   **Enable** – start/stop the server (default port `5025`, change it with **Port…**).
+*   **Allow connections from other hosts** – by default the server listens on `127.0.0.1` only. Tick this to listen on all interfaces. There is **no authentication**, so only do this on a trusted network.
+
+Connect the device in the GUI first; the server only reports measurements while a device is connected. Commands are newline-terminated, case-insensitive, and accept both short and long mnemonics (`MEAS?` / `MEASure?`). Several commands can be chained with `;`.
+
+| Command | Description |
+|---|---|
+| `*IDN?` | Identification string |
+| `*OPC?` / `*CLS` / `*RST` | `1` / clear error queue / ignored |
+| `MEASure?`, `READ?`, `FETCh?` | Power in dBm, with the same attenuation/calibration corrections as the on-screen LCD |
+| `MEASure:POWer:WATT?` | Power in watts |
+| `[SENSe:]FREQuency <n> [Hz\|kHz\|MHz\|GHz]` / `FREQuency?` | Set / query the frequency in Hz. The device works in 1 MHz steps, so the value is rounded to the nearest MHz |
+| `[SENSe:]CORRection:OFFSet <dB>` / `OFFSet?` | Set / query the offset (devices that support it) |
+| `SYSTem:ERRor?` | Pop the oldest error as `<code>,"<message>"` (`0,"No error"` when empty) |
+| `SYSTem:VERSion?` | SCPI version |
+
+A measurement query returns `nan` and queues error `-230` when no device is connected or no new sample has arrived yet (for example right after changing frequency or offset), so poll again after a short delay.
+
+```
+$ nc localhost 5025
+*IDN?
+QtRfPowerMeter,SCPI,0,1.0
+FREQ 2.4GHZ
+MEAS?
+-36.614
+```
+
+While at least one client is connected, an orange **REMOTE CONTROL (SCPI)** banner is shown in the top-right corner of the window; when the server is only listening it shows a grey `SCPI :5025 waiting`.
+
 ### Attenuation chain safety
 
 The attenuation panel models the full chain top-to-bottom (source above, meter below) and flags damage risk at every stage:
